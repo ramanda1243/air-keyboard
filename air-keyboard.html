@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="bn-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Air Keyboard</title>
+<style>
+body{margin:0;background:#10222b;color:#eef6f4;font-family:system-ui,sans-serif;text-align:center}
+#out{min-height:3em;margin:8px;padding:10px;background:#eef6f4;color:#10222b;border-radius:8px;font-size:22px;text-align:left;white-space:pre-wrap;word-break:break-all}
+#stage{position:relative;margin:0 8px}
+video{display:none}
+canvas{width:100%;border-radius:8px;background:#000}
+button{font-size:18px;padding:12px 20px;margin:6px;border:0;border-radius:8px;background:#ffc857;color:#10222b}
+</style>
+</head>
+<body>
+<div id="out"></div>
+<button id="go">Camera chalu koro</button><button id="clr">Muche dao</button>
+<p id="msg">Internet on rakho. Hat camera-r samne rekhe tarjoni (index finger) diye key-te niche tap koro.</p>
+<div id="stage"><video playsinline muted></video><canvas></canvas></div>
+<script type="module">
+const $=s=>document.querySelector(s),video=$('video'),cv=$('canvas'),g=cv.getContext('2d');
+const rows=['QWERTYUIOP','ASDFGHJKL','ZXCVBNM⌫',' '];
+let text='',hand,last=-1,track=[{},{}];
+$('#clr').onclick=()=>{text='';$('#out').textContent=''};
+$('#go').onclick=async()=>{
+  $('#go').disabled=true;$('#msg').textContent='Load hocche, ektu opekkha koro…';
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480}});
+    video.srcObject=stream;await video.play();
+    const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const v=await import(base+'/vision_bundle.mjs');
+    const files=await v.FilesetResolver.forVisionTasks(base+'/wasm');
+    hand=await v.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:2});
+    $('#msg').textContent='Ready! Holud dot key-r upor niye niche tap koro.';
+    loop();
+  }catch(e){$('#msg').textContent='Cholche na: '+e.message;$('#go').disabled=false}
+};
+function keys(){
+  const W=cv.width,H=cv.height,h=H*.13,top=H*.45,list=[];
+  rows.forEach((r,i)=>{
+    const w=r===' '?W*.6:W/10,x0=(W-w*r.length)/2;
+    [...r].forEach((c,j)=>list.push({c,x:x0+j*w,y:top+i*h,w,h}));
+  });
+  return list;
+}
+function loop(){
+  requestAnimationFrame(loop);
+  if(video.currentTime===last)return;
+  last=video.currentTime;
+  const W=cv.width=video.videoWidth,H=cv.height=video.videoHeight,now=performance.now();
+  const res=hand.detectForVideo(video,now);
+  g.save();g.translate(W,0);g.scale(-1,1);g.drawImage(video,0,0);g.restore();
+  const ks=keys();
+  g.textAlign='center';g.textBaseline='middle';g.font=H*.06+'px sans-serif';g.strokeStyle='#fff';
+  ks.forEach(k=>{g.strokeRect(k.x,k.y,k.w,k.h);g.fillStyle='#fff';g.fillText(k.c,k.x+k.w/2,k.y+k.h/2)});
+  res.landmarks.forEach((lm,i)=>{
+    const x=(1-lm[8].x)*W,y=lm[8].y*H,t=track[i];
+    const dy=t.y===undefined?0:(y-t.y)/H;
+    if(dy>.02&&!t.down){t.down=true;t.start=now}
+    else if(t.down&&dy<.005){
+      t.down=false;
+      const k=ks.find(k=>x>=k.x&&x<k.x+k.w&&y>=k.y&&y<k.y+k.h);
+      if(k&&now-t.start<600&&now-(t.hit||0)>350){
+        t.hit=now;
+        text=k.c==='⌫'?text.slice(0,-1):text+k.c.toLowerCase();
+        $('#out').textContent=text;
+        navigator.vibrate?.(30);
+      }
+    }
+    t.y=y;
+    g.fillStyle='#ffc857';g.beginPath();g.arc(x,y,9,0,7);g.fill();
+  });
+}
+</script>
+</body>
+</html>
